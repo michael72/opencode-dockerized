@@ -154,8 +154,6 @@ RUN curl -LsSf https://astral.sh/uv/install.sh | sh
 RUN uv python install && \
     uv venv ${UV_PROJECT_ENVIRONMENT}
 
-# graphify is used by the graphify skill
-RUN uv tool install graphifyy
 RUN uv pip install pytest
 
 # Install ast-grep for AST-aware code search/replace (used by oh-my-opencode)
@@ -184,6 +182,14 @@ RUN curl -sSL https://raw.githubusercontent.com/michael72/pumlsrv/master/get.sh 
 # ARG OPENCODE_BUILD_TIME is only passed during 'update' to bust cache
 ARG OPENCODE_BUILD_TIME=0
 RUN bash -c "source $NVM_DIR/nvm.sh && npm install -g @opencode/cli@latest"
+
+# graphify is used by the graphify skill. The [mcp] extra pulls in anyio,
+# starlette and mcp: older graphifyy releases import anyio in graphify.serve,
+# which 'graphify query/path/explain' load, so without it those commands fail
+# with "No module named 'anyio'". The layer sits after the OPENCODE_BUILD_TIME
+# ARG, so './opencode-dockerized.sh update' refreshes graphify too.
+# See: https://pypi.org/project/graphifyy/
+RUN uv tool install --force 'graphifyy[mcp]'
 
 # Switch back to root for entrypoint setup
 USER root

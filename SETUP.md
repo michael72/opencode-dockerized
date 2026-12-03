@@ -189,7 +189,8 @@ in the project directory:
   have not reviewed: the graphify CLI parses that untrusted code at startup, and the injected plugin
   prepends a reminder to the first shell command OpenCode runs. If you work with untrusted
   repositories, disable it.
-- The `graphifyy` package is installed from PyPI at image-build time, **unpinned** (see the
+- The `graphifyy` package (with its `mcp` extra) is installed from PyPI at image-build time, **unpinned**
+  and refreshed by `./opencode-dockerized.sh update` (see the
   [supply chain table](#what-gets-downloaded-and-where-it-lands-on-path)); it is on `PATH` in the
   image whether or not the setting is on.
 
@@ -387,7 +388,7 @@ privileges of `coder` (which has `sudo`), and several items are unpinned or inst
 | NVM | `raw.githubusercontent.com/nvm-sh/nvm/<NVM_VERSION>/install.sh` via `curl \| bash` | installer pinned (`v0.40.1`) | `~/.nvm` |
 | Node.js | NVM `--lts` | **floating LTS** | `~/.nvm/default` (on `PATH`) |
 | uv | `curl https://astral.sh/uv/install.sh \| sh` | **latest** | `~/.local/bin` |
-| `graphifyy`, `pytest` | PyPI via `uv` | **unpinned** | `~/.local/bin`, `~/.venv/bin` (first on `PATH`) |
+| `graphifyy[mcp]`, `pytest` | PyPI via `uv` | **unpinned** (graphifyy refreshed by `update`) | `~/.local/bin`, `~/.venv/bin` (first on `PATH`) |
 | `@ast-grep/cli` | npm | **unpinned** | NVM bin dir |
 | Bun | `curl https://bun.sh/install \| bash` | **latest** | `~/.bun/bin` |
 | `pumlsrv` / `pumlcli` | `raw.githubusercontent.com/michael72/pumlsrv/master/get.sh` via `curl \| bash` | **branch `master`, mutable** | installed by that script; `pumlsrv-server` is **started as root** by the entrypoint on every launch |
