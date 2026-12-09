@@ -271,7 +271,21 @@ puml-show -a diagram.puml                 # ASCII art instead (pumlcli -t txt)
 ```
 
 It renders through `pumlcli` as PNG and converts it with `img2sixel`. If the tmux client does not
-report Sixel support it falls back to ASCII art; `-s` forces Sixel. Outside tmux, Sixel is assumed. tmux reports success however OpenCode exits, so `ocd tmux`
+report Sixel support it falls back to ASCII art; `-s` forces Sixel. Outside tmux, Sixel is assumed.
+
+[D2](https://d2lang.com) diagrams work the same way with `d2-show`:
+
+```bash
+d2-show docs/architecture.d2              # Sixel image in the terminal
+d2-show -w 1200 -l elk docs/flow.d2       # scaled, ELK layout instead of dagre
+echo 'a -> b: hello' | d2-show            # from STDIN
+d2-show -a docs/architecture.d2           # ASCII art instead (d2 txt output)
+d2-show -d docs/architecture.d2           # dark theme (200), unless the source sets one
+```
+
+It renders the root board with `d2` to SVG, rasterizes it with `rsvg-convert` (d2's own PNG
+export would need a Chromium download) and converts it with `img2sixel`; the Sixel / ASCII
+fallback is the same as for `puml-show`. See [D2 Diagrams](#d2-diagrams-d2-skill) for the skill. tmux reports success however OpenCode exits, so `ocd tmux`
 cannot show OpenCode's exit status.
 
 ## 🔧 Configuration
@@ -707,6 +721,28 @@ mount.agent_skills=~/.agents:/home/coder/.agents
 That route also lets you install only some of the skills (`--skill tdd --skill code-review`)
 and update them with `npx skills@latest update` without a rebuild.
 
+### D2 Diagrams (d2-skill)
+
+The image ships the [D2](https://github.com/d2lang/d2) CLI (`d2`, latest release at build time)
+and `rsvg-convert`, which is everything the [d2 skill](https://github.com/michael72/d2-skill)
+needs: SVG and ASCII (`txt`) come from `d2` itself, PNG from `rsvg-convert` (the skill's
+`d2render` rasterizes the SVG with it, as `d2`'s own PNG export would want to download
+Chromium). The `dagre` and `elk` layout engines are built into `d2`; `tala` is not included.
+
+The skill itself is not baked into the image — install it on the host in one of the skill
+directories the container mounts (read-only), for example:
+
+```bash
+git clone https://github.com/michael72/d2-skill.git /tmp/d2-skill
+mkdir -p ~/.config/opencode/skills
+cp -r /tmp/d2-skill/skills/d2-skill ~/.config/opencode/skills/d2-skill
+```
+
+`~/.agents/skills/` and `~/.claude/skills/` work as well. `cp -r` keeps the executable bit of
+`scripts/d2render`, which the skill calls. Updating the skill is a `git pull` and copy again, no
+rebuild. To update `d2` itself run `./opencode-dockerized.sh update`; to pin a version build with
+`--build-arg D2_VERSION=v0.10.1`. Render results interactively with [`d2-show`](#tmux-session).
+
 ### LLM Traffic Interception (llm-interceptor)
 
 Capture the prompts and responses OpenCode exchanges with LLM providers using
@@ -913,6 +949,7 @@ opencode-dockerized update
 
 - **`Dockerfile`** - Container image definition (Debian + Node.js/NVM + Java/SDKMAN + Bun + OpenCode)
 - **`entrypoint.sh`** - UID/GID mapping for file permissions
+- **`puml-show.sh`** / **`d2-show.sh`** - Installed in the image as `puml-show` / `d2-show`: render PlantUML / D2 diagrams in the terminal (Sixel, ASCII fallback)
 
 ### User Scripts
 

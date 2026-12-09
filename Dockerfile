@@ -83,6 +83,7 @@ RUN apt-get update && apt-get install -y \
     libatomic1 \
     bat \
     libsixel-bin \
+    librsvg2-bin \
     ncurses-term \
     && rm -rf /var/lib/apt/lists/* \
     && ln -s /usr/bin/batcat /usr/local/bin/bat
@@ -90,7 +91,9 @@ RUN apt-get update && apt-get install -y \
 # Debian ships bat as 'batcat' (name clash); the symlink also provides 'bat'
 # ncurses-term adds terminfo entries for terminals such as wezterm, alacritty
 # and mlterm; without them tmux refuses to start ("missing or unsuitable terminal")
-# libsixel-bin provides img2sixel, used by puml-show to draw diagrams in the terminal
+# libsixel-bin provides img2sixel, used by puml-show/d2-show to draw diagrams in the terminal
+# librsvg2-bin provides rsvg-convert: d2's own PNG export needs a Chromium download,
+# so d2render (d2 skill) and d2-show rasterize d2's SVG with rsvg-convert instead
 # libevent-core-2.1-7 is the runtime library of tmux (built from source in tmux-build)
 # libatomic1 is dynamically linked by recent official Node.js binaries (installed via nvm below)
 
@@ -216,6 +219,32 @@ RUN version="$DELTA_VERSION" && \
     rm -rf /tmp/git-delta.deb /var/lib/apt/lists/* && \
     delta --version
 
+# D2 diagram language CLI (used by the d2 skill, https://github.com/michael72/d2-skill)
+# from the upstream standalone release archive. D2_VERSION=latest resolves the
+# newest release tag via the github.com/.../releases/latest redirect (no API
+# call); pass --build-arg D2_VERSION=vX.Y.Z to pin. Only the d2 binary and its
+# man page are installed. The layer sits after the OPENCODE_BUILD_TIME ARG, so
+# './opencode-dockerized.sh update' refreshes it.
+# See: https://github.com/d2lang/d2
+ARG D2_VERSION=latest
+RUN version="$D2_VERSION" && \
+    if [ "$version" = "latest" ]; then \
+        latest_url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' \
+            https://github.com/d2lang/d2/releases/latest)" && \
+        version="${latest_url##*/}"; \
+    fi && \
+    arch="$(dpkg --print-architecture)" && \
+    echo "Installing d2 ${version} (${arch})" && \
+    mkdir -p /tmp/d2 && \
+    curl -fsSL "https://github.com/d2lang/d2/releases/download/${version}/d2-${version}-linux-${arch}.tar.gz" \
+        | tar -xz -C /tmp/d2 --strip-components=1 && \
+    install -m 755 /tmp/d2/bin/d2 /usr/local/bin/d2 && \
+    if [ -f /tmp/d2/man/d2.1 ]; then \
+        install -D -m 644 /tmp/d2/man/d2.1 /usr/local/share/man/man1/d2.1; \
+    fi && \
+    rm -rf /tmp/d2 && \
+    d2 --version
+
 # tmux with Sixel support, built in the tmux-build stage above
 COPY --from=tmux-build /out/usr/local/ /usr/local/
 RUN tmux -V
@@ -269,6 +298,10 @@ WORKDIR /
 # puml-show: render PlantUML in the terminal (pumlcli -> PNG -> img2sixel)
 COPY puml-show.sh /usr/local/bin/puml-show
 RUN chmod 755 /usr/local/bin/puml-show
+
+# d2-show: render a D2 diagram in the terminal (d2 -> SVG -> rsvg-convert -> img2sixel)
+COPY d2-show.sh /usr/local/bin/d2-show
+RUN chmod 755 /usr/local/bin/d2-show
 
 # delta-auto: git pager that runs delta side-by-side only when both sides have
 # changes and the terminal is wide enough, unified otherwise.

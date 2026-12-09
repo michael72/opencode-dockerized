@@ -397,6 +397,7 @@ privileges of `coder` (which has `sudo`), and several items are unpinned or inst
 | Docker CLI, buildx, compose | Docker's apt repository, signed key | latest in repo | `/usr/bin` |
 | tmux (built with `--enable-sixel`) | Source tarball from GitHub releases of `tmux/tmux` (no checksum check), compiled in a separate `tmux-build` stage | **latest** (`TMUX_VERSION` build arg to pin) | `/usr/local/bin` |
 | `git-delta` (`delta`) | GitHub release `.deb` from `dandavison/delta` (no checksum check) | **latest** (`DELTA_VERSION` build arg to pin) | `/usr/bin` |
+| `d2` (D2 diagram CLI) | GitHub release archive `d2-<version>-linux-<arch>.tar.gz` from `d2lang/d2` (no checksum or provenance check) | **latest** (`D2_VERSION` build arg to pin) | `/usr/local/bin` |
 
 What this means in practice:
 
