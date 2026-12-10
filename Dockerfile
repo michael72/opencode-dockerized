@@ -154,9 +154,19 @@ ENV UV_PROJECT_ENVIRONMENT=/home/coder/.venv
 ENV LOCAL_BIN=/home/coder/.local/bin
 ENV PATH="${UV_PROJECT_ENVIRONMENT}/bin:$LOCAL_BIN:$PATH"
 RUN curl -LsSf https://astral.sh/uv/install.sh | sh
-RUN uv python install && \
+RUN uv python install 3.14 && \
     uv venv ${UV_PROJECT_ENVIRONMENT}
 
+# graphify is used by the graphify skill
+RUN uv pip install anyio
+# graphify is used by the graphify skill. The [mcp] extra pulls in anyio,
+# starlette and mcp: older graphifyy releases import anyio in graphify.serve,
+# which 'graphify query/path/explain' load, so without it those commands fail
+# with "No module named 'anyio'". The layer sits after the OPENCODE_BUILD_TIME
+# ARG, so './opencode-dockerized.sh update' refreshes graphify too.
+# See: https://pypi.org/project/graphifyy/
+RUN uv tool install --force 'graphifyy[mcp]'
+RUN uv python install 3.15
 RUN uv pip install pytest
 
 # Install ast-grep for AST-aware code search/replace (used by oh-my-opencode)
@@ -185,14 +195,6 @@ RUN curl -sSL https://raw.githubusercontent.com/michael72/pumlsrv/master/get.sh 
 # ARG OPENCODE_BUILD_TIME is only passed during 'update' to bust cache
 ARG OPENCODE_BUILD_TIME=0
 RUN bash -c "source $NVM_DIR/nvm.sh && npm install -g @opencode/cli@latest"
-
-# graphify is used by the graphify skill. The [mcp] extra pulls in anyio,
-# starlette and mcp: older graphifyy releases import anyio in graphify.serve,
-# which 'graphify query/path/explain' load, so without it those commands fail
-# with "No module named 'anyio'". The layer sits after the OPENCODE_BUILD_TIME
-# ARG, so './opencode-dockerized.sh update' refreshes graphify too.
-# See: https://pypi.org/project/graphifyy/
-RUN uv tool install --force 'graphifyy[mcp]'
 
 # Switch back to root for entrypoint setup
 USER root
@@ -265,6 +267,11 @@ RUN mkdir -p "$MATT_POCOCK_SKILLS_DIR" && \
         --skill '*' --agent opencode --global --yes < /dev/null" && \
     rm -rf "$MATT_POCOCK_SKILLS_DIR/.npm" "$MATT_POCOCK_SKILLS_DIR/.cache" && \
     chmod -R a+rX "$MATT_POCOCK_SKILLS_DIR"
+
+
+
+#COPY pyproject.toml .
+#RUN uv sync 
 
 # Create necessary directories with proper permissions
 RUN mkdir -p /home/coder/.config/opencode && \
