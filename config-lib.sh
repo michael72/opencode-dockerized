@@ -309,13 +309,15 @@ PRIVATE_SERVER_TIMEOUT=120
 # entrypoint.sh always lists this one in NO_PROXY.
 PRIVATE_SERVER_HOST=127.0.0.2
 
-# Runs an opencode command against a private server inside the container.
+# Starts a private OpenCode server inside the container and waits until it is
+# ready; the scripts below begin with it. It sets $url, exports the server
+# password (picked up by 'opencode --server') and stops the server on exit.
 # V2's --standalone queries before providers finish loading (empty 'models')
 # and gives up when a large session database slows startup ('stats'),
-# so readiness is awaited explicitly before the command runs.
-# Args: <host> <ready_path> <ready_pattern> <timeout_seconds> <opencode_args...>
+# so readiness is awaited explicitly before any command runs.
+# Args: <host> <ready_path> <ready_pattern> <timeout_seconds> (consumed)
 # shellcheck disable=SC2016 # expanded inside the container, not here
-PRIVATE_SERVER_SCRIPT='
+PRIVATE_SERVER_START='
 host="$1"; ready_path="$2"; ready_pattern="$3"; timeout="$4"; shift 4
 OPENCODE_SERVER_PASSWORD=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d " \n")
 export OPENCODE_SERVER_PASSWORD
@@ -323,17 +325,79 @@ log=$(mktemp)
 opencode serve --hostname "$host" --port 0 >"$log" 2>&1 &
 server_pid=$!
 trap "kill $server_pid 2>/dev/null" EXIT
+url=""
 for _ in $(seq "$timeout"); do
-    url=$(grep -oE "http://${host//./\\.}:[0-9]+" "$log" | head -n 1)
-    if [ -n "$url" ] && curl -sf -u "opencode:$OPENCODE_SERVER_PASSWORD" "$url$ready_path" | grep -q "$ready_pattern"; then
-        opencode "$@" --server "$url"
-        exit
+    candidate=$(grep -oE "http://${host//./\\.}:[0-9]+" "$log" | head -n 1)
+    if [ -n "$candidate" ] && curl -sf -u "opencode:$OPENCODE_SERVER_PASSWORD" "$candidate$ready_path" | grep -q "$ready_pattern"; then
+        url="$candidate"
+        break
     fi
     sleep 1
 done
-echo "OpenCode server was not ready after ${timeout}s" >&2
-cat "$log" >&2
-exit 1
+if [ -z "$url" ]; then
+    echo "OpenCode server was not ready after ${timeout}s" >&2
+    cat "$log" >&2
+    exit 1
+fi
+'
+
+# Runs an opencode command against a private server inside the container.
+# Args: <host> <ready_path> <ready_pattern> <timeout_seconds> <opencode_args...>
+# shellcheck disable=SC2016 # expanded inside the container, not here
+PRIVATE_SERVER_SCRIPT="$PRIVATE_SERVER_START"'
+opencode "$@" --server "$url"
+'
+
+# Runs the steps of a batch (see parse_batch_file) one after another against one
+# private server, so the container and server start only once. Each step's
+# 'opencode run' runs in the background and is waited for: the script is PID 1
+# in the container, so only a trapped signal (Ctrl-C, docker stop) reaches it,
+# and the trap passes it on to the running step and skips the remaining ones.
+# Prints a summary to stderr and exits with the first failing step's status.
+# Args: <host> <ready_path> <ready_pattern> <timeout_seconds> <keep_going> <total>
+#       then per step: <label> <count> <count 'opencode run' args, message last>
+# shellcheck disable=SC2016,SC2034 # expanded inside the container; used by callers that source this file
+BATCH_SCRIPT="$PRIVATE_SERVER_START"'
+keep_going="$1"; total="$2"; shift 2
+child=""
+interrupted=false
+trap "interrupted=true; [ -n \"\$child\" ] && kill -TERM \"\$child\" 2>/dev/null" INT TERM
+results=()
+status=0
+step=0
+while [ "$#" -gt 0 ]; do
+    label="$1"; count="$2"; shift 2
+    step=$((step + 1))
+    flags=("${@:1:count-1}")
+    message="${*:count:1}"
+    shift "$count"
+    if [ "$interrupted" = true ] || { [ "$status" -ne 0 ] && [ "$keep_going" != true ]; }; then
+        results+=("-  [$step/$total] $label (skipped)")
+        continue
+    fi
+    printf "\n\033[0;34m▶\033[0m [%d/%d] %s\n" "$step" "$total" "$label" >&2
+    opencode run "${flags[@]}" --server "$url" -- "$message" </dev/null &
+    child=$!
+    wait "$child"
+    rc=$?
+    # A trapped signal ends the first wait early: collect the step'"'"'s real status
+    if [ "$interrupted" = true ]; then
+        wait "$child" 2>/dev/null
+    fi
+    child=""
+    if [ "$interrupted" = true ]; then
+        results+=("✗ [$step/$total] $label (interrupted)")
+        status=130
+    elif [ "$rc" -eq 0 ]; then
+        results+=("✓ [$step/$total] $label")
+    else
+        results+=("✗ [$step/$total] $label (exit $rc)")
+        [ "$status" -eq 0 ] && status=$rc
+    fi
+done
+printf "\nBatch summary:\n" >&2
+printf "  %s\n" "${results[@]}" >&2
+exit "$status"
 '
 
 # Command that runs OpenCode with a private in-container server.
@@ -379,6 +443,154 @@ build_standalone_cmd() {
 # shellcheck disable=SC2034  # STANDALONE_CMD is used by callers that source this file
 wrap_in_tmux() {
     STANDALONE_CMD=(tmux new-session -s opencode -- "${STANDALONE_CMD[@]}")
+}
+
+# Parses a batch file for the 'batch' command into BATCH_STEPS (the per-step
+# arguments of BATCH_SCRIPT) and BATCH_STEP_COUNT. A step starts at a line
+# '@step [key=value ...]'; the lines up to the next '@step' are its message
+# (surrounding blank lines trimmed). Lines before the first '@step' are ignored.
+# Keys: agent=NAME, model=PROVIDER/MODEL[#VARIANT], session=LABEL (steps with the
+# same label continue one conversation) and file=PATH (relative to the project
+# directory, repeatable). Values cannot contain spaces.
+# Usage: parse_batch_file <file> <project_dir> <default_agent> <default_model> <shared_session> [run_args...]
+# run_args are passed to every step's 'opencode run'. Prints an error and
+# returns 1 on invalid input.
+# shellcheck disable=SC2034  # BATCH_STEPS/BATCH_STEP_COUNT are used by callers that source this file
+parse_batch_file() {
+    local batch_file="$1" project_dir="$2" default_agent="$3" default_model="$4" shared_session="$5"
+    shift 5
+    local -a run_args=("$@")
+    BATCH_STEPS=()
+    BATCH_STEP_COUNT=0
+
+    if [ ! -f "$batch_file" ] || [ ! -r "$batch_file" ]; then
+        config_error "Batch file not found or not readable: $batch_file"
+        return 1
+    fi
+
+    # Read by add_batch_step (bash functions see their caller's locals)
+    local batch_name run_id
+    batch_name=$(basename "$batch_file")
+    # Steps that share a session get the same explicit ID; 'opencode run --session'
+    # creates it on first use. V2 accepts any ID that starts with "ses".
+    run_id="$(date +%Y%m%d%H%M%S)$(generate_random_suffix)"
+    local -a session_labels=()
+    local header="" header_line=0 message=""
+
+    local line line_no=0 in_step=false
+    while IFS= read -r line || [ -n "$line" ]; do
+        line_no=$((line_no + 1))
+        line="${line%$'\r'}"
+        if [[ "$line" =~ ^@step([[:space:]]|$) ]]; then
+            if [ "$in_step" = true ]; then
+                add_batch_step || return 1
+            fi
+            in_step=true
+            header="${line#@step}"
+            header_line=$line_no
+            message=""
+        elif [ "$in_step" = true ]; then
+            message+="$line"$'\n'
+        fi
+    done < "$batch_file"
+    if [ "$in_step" = true ]; then
+        add_batch_step || return 1
+    fi
+
+    if [ "$BATCH_STEP_COUNT" -eq 0 ]; then
+        config_error "No steps in $batch_file (a step starts with a line '@step [agent=NAME] ...')"
+        return 1
+    fi
+}
+
+# Helper of parse_batch_file: validates the step that ends here and appends it
+# to BATCH_STEPS as <label> <count> <'opencode run' args, message last>.
+add_batch_step() {
+    local where="$batch_file:$header_line"
+    local agent="$default_agent" model="$default_model" session=""
+    local -a files=() tokens=()
+    local token key value
+    read -r -a tokens <<< "$header"
+    for token in "${tokens[@]}"; do
+        key="${token%%=*}"
+        value="${token#*=}"
+        if [ "$key" = "$token" ] || [ -z "$value" ]; then
+            config_error "$where: expected key=value, got '$token'"
+            return 1
+        fi
+        case "$key" in
+            agent) agent="$value" ;;
+            model) model="$value" ;;
+            session)
+                if [[ ! "$value" =~ ^[A-Za-z0-9_-]+$ ]]; then
+                    config_error "$where: session labels may only contain letters, digits, '_' and '-': $value"
+                    return 1
+                fi
+                session="$value"
+                ;;
+            file)
+                if [[ "$value" = /* ]]; then
+                    config_error "$where: file= must be relative to the project directory: $value"
+                    return 1
+                fi
+                if [ ! -e "$project_dir/$value" ]; then
+                    config_error "$where: file not found in the project directory: $value"
+                    return 1
+                fi
+                files+=("$value")
+                ;;
+            *)
+                config_error "$where: unknown key '$key' (expected agent, model, session or file)"
+                return 1
+                ;;
+        esac
+    done
+    if [ -z "$session" ] && [ "$shared_session" = true ]; then
+        session="batch"
+    fi
+
+    # Trim leading and trailing whitespace (blank lines around the message)
+    message="${message#"${message%%[![:space:]]*}"}"
+    message="${message%"${message##*[![:space:]]}"}"
+    if [ -z "$message" ]; then
+        config_error "$where: step has no message"
+        return 1
+    fi
+
+    BATCH_STEP_COUNT=$((BATCH_STEP_COUNT + 1))
+    local -a args=("${run_args[@]}")
+    local label="agent ${agent:-(default)}"
+    [ -n "$agent" ] && args+=(--agent "$agent")
+    if [ -n "$model" ]; then
+        args+=(--model "$model")
+        label+=", model $model"
+    fi
+    local file
+    for file in "${files[@]}"; do
+        args+=(--file "$file")
+    done
+
+    if [ -n "$session" ]; then
+        local index=-1 i
+        for i in "${!session_labels[@]}"; do
+            if [ "${session_labels[$i]}" = "$session" ]; then
+                index=$i
+                break
+            fi
+        done
+        if [ "$index" -lt 0 ]; then
+            index=${#session_labels[@]}
+            session_labels+=("$session")
+            args+=(--title "$batch_name: $session")
+        fi
+        args+=(--session "ses_ocdbatch${run_id}x${index}")
+        label+=", session $session"
+    else
+        args+=(--title "$batch_name: step $BATCH_STEP_COUNT")
+    fi
+
+    args+=("$message")
+    BATCH_STEPS+=("$label" "${#args[@]}" "${args[@]}")
 }
 
 # Build common Docker run arguments shared by run_opencode and run_auth

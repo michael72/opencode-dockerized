@@ -8,7 +8,7 @@ _opencode_dockerized() {
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
-    opts="run tmux auth models exec mcp plugin stats debug build update version config sbt-cache uv-cache clean help --help -h"
+    opts="run tmux auth models exec batch mcp plugin stats debug build update version config sbt-cache uv-cache clean help --help -h"
 
     case "${prev}" in
         run|tmux|models)
@@ -40,6 +40,15 @@ _opencode_dockerized() {
         *)
             ;;
     esac
+
+    if [ "${COMP_WORDS[1]}" = "batch" ]; then
+        if [ "${COMP_CWORD}" -eq 2 ]; then
+            mapfile -t COMPREPLY < <(compgen -f -- "${cur}")
+        else
+            mapfile -t COMPREPLY < <(compgen -W "--keep-going --shared-session --agent --model --auto --archived --thinking --format --file" -- "${cur}")
+        fi
+        return 0
+    fi
 
     if [ "${COMP_WORDS[1]}" = "stats" ] && [ "${COMP_CWORD}" -gt 1 ]; then
         mapfile -t COMPREPLY < <(compgen -W "--days --year --all --project --models --tools --cost --full --limit --json" -- "${cur}")

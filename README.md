@@ -153,7 +153,7 @@ sudo cp /path/to/opencode-dockerized/completions/zsh.sh /usr/local/share/zsh/sit
 ```
 
 After installation, you'll get:
-- Command completion (`run`, `build`, `update`, `version`, `auth`, `models`, `exec`, `mcp`, `plugin`, `stats`, `debug`, `config`, `clean`, `help`)
+- Command completion (`run`, `build`, `update`, `version`, `auth`, `models`, `exec`, `batch`, `mcp`, `plugin`, `stats`, `debug`, `config`, `clean`, `help`)
 - Subcommand completion for `config` (`show`, `edit`, `path`)
 - Directory completion for the `run` command
 - Helpful descriptions for each command
@@ -170,6 +170,7 @@ opencode-dockerized run [DIR]      # Run OpenCode (default: current dir)
 opencode-dockerized tmux [DIR]     # Same, inside a tmux session (review sessions)
 opencode-dockerized models         # List available models
 opencode-dockerized exec "..."     # Non-interactive prompt
+opencode-dockerized batch FILE     # Run several prompts/agents in turn (see Batch Runs)
 opencode-dockerized mcp list       # MCP servers and their status
 opencode-dockerized plugin list    # Loaded plugins
 opencode-dockerized stats --days 7 # Usage statistics
@@ -192,6 +193,61 @@ DRY_RUN=true opencode-dockerized run /path/to/project
 ```
 
 This prints the full Docker command with all volume mounts, environment variables, and flags — useful for debugging configuration issues.
+
+### Batch Runs
+
+`batch` runs several prompts non-interactively, one after another, each with its own agent
+(and optionally model). All steps run in **one** container against **one** private OpenCode
+server, so the container and server start only once. A batch file is plain text: each step
+starts with an `@step` line, and the lines up to the next `@step` are its message (Markdown
+included). Lines before the first `@step` are ignored.
+
+```text
+@step agent=plan session=feature
+Write an implementation plan for the TODO in src/auth.ts into PLAN.md.
+
+@step agent=build session=feature model=anthropic/claude-sonnet-5-5
+Implement PLAN.md and run the tests.
+
+@step agent=build
+Review the uncommitted changes and list problems in REVIEW.md.
+```
+
+```bash
+cd /path/to/project
+opencode-dockerized batch steps.md --auto                 # stop at the first failing step
+opencode-dockerized batch steps.md --auto --keep-going    # run all steps regardless
+DRY_RUN=true opencode-dockerized batch steps.md --auto    # show each step's 'opencode run'
+```
+
+Step keys (`key=value`, values without spaces):
+
+| Key | Meaning |
+|-----|---------|
+| `agent=NAME` | Agent for this step (`--agent`) |
+| `model=PROVIDER/MODEL[#VARIANT]` | Model for this step (`--model`) |
+| `session=LABEL` | Steps with the same label continue one conversation; steps without a label each get a new session |
+| `file=PATH` | Attach a file (relative to the project directory); may be repeated |
+
+Options after the file name:
+
+- `--keep-going` — run the remaining steps after a step fails (default: skip them)
+- `--shared-session` — steps without `session=` all share one session
+- `--agent NAME`, `--model MODEL` — defaults for steps without `agent=`/`model=`
+- anything else is passed to every step's `opencode run`, e.g. `--auto`, `--archived`,
+  `--thinking`, `--format json`. `--session`, `--continue`, `--fork` and `--title` are refused:
+  `batch` sets sessions and titles itself (titles: `<file>: step N` or `<file>: <label>`)
+
+Notes:
+
+- The project directory is the current directory, as for `exec`; the batch file can live anywhere.
+- No one can answer permission prompts, so pass `--auto` for steps that edit files or run
+  commands. The container sandbox is what keeps that acceptable.
+- Steps without a shared session hand their work on through files in the project (e.g. `PLAN.md`).
+- Progress and a summary go to stderr, so `--format json` output on stdout stays parsable. The exit
+  status is that of the first failing step (130 when interrupted with Ctrl-C or `docker stop`,
+  which ends the running step and skips the rest).
+- See [`examples/batch.example.md`](examples/batch.example.md).
 
 ### Alternative Runners
 
@@ -970,6 +1026,7 @@ opencode-dockerized update
 
 - **`examples/.env.example`** - Template for environment variables
 - **`examples/config.example`** - Example custom configuration file
+- **`examples/batch.example.md`** - Example batch file for the `batch` command
 
 ### Configuration
 - **`.gitignore`** - Excludes sensitive files from Git

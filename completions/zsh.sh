@@ -12,6 +12,7 @@ _opencode_dockerized() {
         'auth:Run OpenCode authentication (opencode auth login)'
         'models:List models available to the configured providers'
         'exec:Run a non-interactive prompt (opencode run)'
+        'batch:Run the prompts of a batch file one after another'
         'mcp:Manage MCP servers'
         'plugin:Manage plugins'
         'stats:Show usage statistics'
@@ -38,6 +39,19 @@ _opencode_dockerized() {
             case $words[1] in
                 run|tmux|models)
                     _files -/
+                    ;;
+                batch)
+                    _arguments \
+                        '1:batch file:_files' \
+                        '--keep-going[Run the remaining steps after a step fails]' \
+                        '--shared-session[Run all steps in one session]' \
+                        '--agent[Agent for steps without agent=]:agent:' \
+                        '--model[Model for steps without model=]:model:' \
+                        '--auto[Auto-approve permissions that are not explicitly denied]' \
+                        '--archived[Create the sessions archived]' \
+                        '--thinking[Show thinking blocks]' \
+                        '--format[Output format]:format:(default json)' \
+                        '*--file[File to attach to every step]:file:_files'
                     ;;
                 mcp)
                     _values 'mcp subcommand' list add auth logout

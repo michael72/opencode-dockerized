@@ -313,6 +313,69 @@ exec_prompt() {
     run_cli_command exec "$(pwd)" false true opencode run --standalone "$@"
 }
 
+# Function to run the steps of a batch file non-interactively, one after another,
+# in one container against one private server (see parse_batch_file for the format)
+# Usage: run_batch FILE [--keep-going] [--shared-session] [--agent NAME] [--model MODEL] [OPENCODE_RUN_OPTS...]
+run_batch() {
+    local usage="$0 batch FILE [--keep-going] [--shared-session] [--agent NAME] [--model MODEL] [OPTIONS]"
+    if [ $# -eq 0 ]; then
+        print_error "A batch file is required: $usage"
+        exit 1
+    fi
+    local batch_file="$1"
+    shift
+
+    local keep_going=false shared_session=false default_agent="" default_model=""
+    local -a run_args=()
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --keep-going) keep_going=true ;;
+            --shared-session) shared_session=true ;;
+            --agent|--model|-m)
+                if [ $# -lt 2 ]; then
+                    print_error "$1 needs a value"
+                    exit 1
+                fi
+                if [ "$1" = "--agent" ]; then default_agent="$2"; else default_model="$2"; fi
+                shift
+                ;;
+            --agent=*) default_agent="${1#*=}" ;;
+            --model=*) default_model="${1#*=}" ;;
+            --session|--session=*|-s|--continue|-c|--fork|--title|--title=*)
+                print_error "$1 is managed by 'batch': use session=LABEL in a step or --shared-session"
+                exit 1
+                ;;
+            *) run_args+=("$1") ;;
+        esac
+        shift
+    done
+
+    local project_dir
+    project_dir="$(pwd)"
+    parse_batch_file "$batch_file" "$project_dir" "$default_agent" "$default_model" \
+        "$shared_session" "${run_args[@]}" || exit 1
+
+    print_info "Batch: $BATCH_STEP_COUNT step(s) from $batch_file in $project_dir"
+    if [ "${DRY_RUN:-false}" = true ]; then
+        # Show each step's 'opencode run' (the docker command below hides it in a script)
+        local -a steps=("${BATCH_STEPS[@]}")
+        local step=0 count
+        while [ ${#steps[@]} -gt 0 ]; do
+            step=$((step + 1))
+            count="${steps[1]}"
+            echo "  [$step/$BATCH_STEP_COUNT] ${steps[0]}"
+            echo "    opencode run $(printf '%q ' "${steps[@]:2:count}")"
+            steps=("${steps[@]:count+2}")
+        done
+    fi
+
+    # Docker socket is mounted because the agents execute tools here, as in 'run'
+    run_cli_command batch "$project_dir" false true \
+        bash -c "$BATCH_SCRIPT" batch \
+        "$PRIVATE_SERVER_HOST" /health . "$PRIVATE_SERVER_TIMEOUT" \
+        "$keep_going" "$BATCH_STEP_COUNT" "${BATCH_STEPS[@]}"
+}
+
 # Function to clean up Docker image
 clean_image() {
     if docker image inspect "$IMAGE_NAME" >/dev/null 2>&1; then
@@ -482,6 +545,7 @@ Commands:
     auth                Run OpenCode authentication (opencode auth login)
     models [DIR]        List models available to the configured providers
     exec MSG [OPTS]     Run a non-interactive prompt (opencode run)
+    batch FILE [OPTS]   Run the prompts of a batch file one after another (see README)
     mcp [ARGS]          Manage MCP servers (list|add|auth|logout, default: list)
     plugin [ARGS]       Manage plugins (list|add|check|update|remove, default: list)
     stats [OPTS]        Show usage statistics
@@ -505,6 +569,7 @@ Examples:
     $0 auth                         # Authenticate with your LLM provider
     $0 models                       # List available models
     $0 exec "Explain this repo"     # Non-interactive prompt
+    $0 batch steps.md --auto        # Run each '@step' of steps.md in turn
     $0 mcp list                     # Show MCP servers and their status
     $0 plugin list                  # Show loaded plugins
     $0 stats --days 7               # Usage for the last 7 days
@@ -568,6 +633,9 @@ main() {
             ;;
         exec)
             exec_prompt "$@"
+            ;;
+        batch)
+            run_batch "$@"
             ;;
         mcp)
             manage_mcp "$@"

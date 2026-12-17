@@ -16,6 +16,7 @@ Shell script-based Docker wrapper for running [OpenCode](https://opencode.ai) in
 - `delta-auto.sh` — Installed in the image as `/usr/local/bin/delta-auto` and set as `core.pager` in `/etc/gitconfig`: runs delta `--side-by-side` only if the smaller of added/removed lines is ≥ 25% of the changes, the terminal is ≥ 160 columns and ≤ 2000 lines changed; unified otherwise (`DELTA_SIDE_BY_SIDE=1|0` forces)
 - `run-simple.sh` — Simplified alternative runner (uses shared logic from config-lib.sh)
 - `config.example` — Example user config (INI-style), in `examples/`
+- `batch.example.md` — Example batch file for the `batch` command, in `examples/`
 - `.dockerignore` — Excludes non-essential files from Docker build context
 - Completion scripts: `completions/{bash,zsh}.sh`
 
@@ -29,6 +30,7 @@ Shell script-based Docker wrapper for running [OpenCode](https://opencode.ai) in
 ./opencode-dockerized.sh auth           # Authenticate OpenCode
 ./opencode-dockerized.sh models [DIR]   # List models available to configured providers
 ./opencode-dockerized.sh exec MSG       # Non-interactive prompt (opencode run)
+./opencode-dockerized.sh batch FILE     # Run the @step prompts of FILE in turn (one container, one server)
 ./opencode-dockerized.sh mcp [ARGS]     # Manage MCP servers (default: list)
 ./opencode-dockerized.sh plugin [ARGS]  # Manage plugins (default: list)
 ./opencode-dockerized.sh stats [OPTS]   # Usage statistics
@@ -140,6 +142,8 @@ All volume mount logic lives in `config-lib.sh` to eliminate duplication:
 - `sanitize_container_name "$name"` — strips invalid Docker container name characters
 - `generate_random_suffix` — produces random hex for unique container names
 - `build_standalone_cmd opencode ... --standalone ...` — populates `STANDALONE_CMD`. Every command that uses `--standalone` goes through it: while `llm_interceptor_capture_local=true` loopback is proxied, so the private server is started on `$PRIVATE_SERVER_HOST` (`127.0.0.2`, always in the container's `NO_PROXY`) and the client attached with `--server`. Otherwise the command is unchanged
+- `PRIVATE_SERVER_START` — in-container snippet that starts a private `opencode serve` on `$PRIVATE_SERVER_HOST` and waits until it is ready (sets `$url`). `PRIVATE_SERVER_SCRIPT` (one command, used by `models`/`stats`) and `BATCH_SCRIPT` (`batch`: runs each step's `opencode run --server "$url"`, stops on the first failure unless `--keep-going`, prints a summary) start with it
+- `parse_batch_file FILE PROJECT_DIR AGENT MODEL SHARED_SESSION [run_args...]` — parses a batch file (`@step key=value ...` lines, message below) into `BATCH_STEPS`/`BATCH_STEP_COUNT` and validates it on the host. Steps with the same `session=` label get one explicit `--session ses_ocdbatch...` ID (V2 creates a session on first use for any ID that starts with `ses`)
 - `wrap_in_tmux` — prefixes `STANDALONE_CMD` with `tmux new-session -s opencode --`. Called only by the `tmux` command (`run` with a tmux wrapper); `run`, `run-simple.sh` and scripted commands don't use it. tmux settings are in `/etc/tmux.conf`, written by the Dockerfile
 
 ### Main Entry Point Pattern
