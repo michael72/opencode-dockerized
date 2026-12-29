@@ -80,6 +80,7 @@ LLM_INTERCEPTOR_PORT=9090        # Port the host-side 'lli watch' proxy listens 
 LLM_INTERCEPTOR_CAPTURE_LOCAL=false  # Also proxy loopback, so a local model (llama-server) is captured
 GRAPHIFY_SUPPORT=true            # Boolean flag for the per-project graphify knowledge graph (opt-out)
 MATT_POCOCK_SKILLS_SUPPORT=false # Boolean flag for Matt Pocock's agent skills (~/.agents/skills)
+SUBAGENT_EFFORT=""               # Reasoning variant for all subagents (e.g. low); empty = inherit from the main session
 SBT_CACHE_SUPPORT=false          # Boolean flag for container-private sbt/Coursier/Ivy caches
 : "${SBT_CACHE_DIR:=$HOME/.cache/opencode-dockerized}"  # Host directory holding them (sbt/, coursier/, ivy2/)
 UV_CACHE_SUPPORT=false           # Boolean flag for a container-private uv package cache
@@ -626,6 +627,7 @@ build_common_docker_args() {
         -e "PRIVATE_SERVER_HOST=$PRIVATE_SERVER_HOST"
         -e "GRAPHIFY_SUPPORT=$GRAPHIFY_SUPPORT"
         -e "MATT_POCOCK_SKILLS_SUPPORT=$MATT_POCOCK_SKILLS_SUPPORT"
+        -e "SUBAGENT_EFFORT=$SUBAGENT_EFFORT"
     )
 
     # Pass terminal identification variables so applications inside the container
@@ -870,6 +872,12 @@ init_config_file() {
 # See: https://github.com/mattpocock/skills
 # setting.matt_pocock_skills_support=false
 
+# Reasoning effort for all subagents
+# By default a subagent inherits the main session's model and effort. Set a variant
+# name (low, medium, high, ... - see /models) to run every subagent at that effort;
+# the main session is not affected. Models without that variant are left alone.
+# setting.subagent_effort=low
+
 # sbt / Coursier / Ivy caches (for Scala projects)
 # Containers use --rm, so sbt would otherwise start cold on every run (boot dir,
 # dependency resolution, compiler bridge). When enabled, private ~/.sbt, Coursier and
@@ -905,6 +913,12 @@ init_config_file() {
 #   env.context7=CONTEXT7_API_KEY
 EOF
     config_success "Created config file at $CONFIG_FILE"
+}
+
+# Check that a value looks like an OpenCode model variant name (low, high, ...)
+# Usage: is_valid_variant "low"
+is_valid_variant() {
+    [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]
 }
 
 # Load config file into arrays
@@ -945,6 +959,7 @@ load_config() {
     LLM_INTERCEPTOR_CAPTURE_LOCAL=false
     GRAPHIFY_SUPPORT=true
     MATT_POCOCK_SKILLS_SUPPORT=false
+    SUBAGENT_EFFORT=""
     SBT_CACHE_SUPPORT=false
     UV_CACHE_SUPPORT=false
     while IFS='=' read -r key value; do
@@ -960,6 +975,13 @@ load_config() {
         # Opt-out setting: enabled unless explicitly disabled with =false
         [[ "$key" =~ graphify_support ]] && [[ "$value" == "false" ]] && GRAPHIFY_SUPPORT=false
         [[ "$key" =~ matt_pocock_skills_support ]] && [[ "$value" == "true" ]] && MATT_POCOCK_SKILLS_SUPPORT=true
+        if [[ "$key" =~ subagent_effort ]] && [ -n "$value" ]; then
+            if is_valid_variant "$value"; then
+                SUBAGENT_EFFORT="$value"
+            else
+                config_warning "Ignoring invalid setting.subagent_effort '$value'" >&2
+            fi
+        fi
         [[ "$key" =~ sbt_cache_support ]] && [[ "$value" == "true" ]] && SBT_CACHE_SUPPORT=true
         # Expand a leading ~ the same way custom mounts do; an empty value keeps the default
         if [[ "$key" =~ sbt_cache_dir ]] && [ -n "$value" ]; then
@@ -1008,6 +1030,10 @@ save_config() {
         echo "# globally. Run /setup-matt-pocock-skills once per repository."
         echo "# See: https://github.com/mattpocock/skills"
         echo "setting.matt_pocock_skills_support=$MATT_POCOCK_SKILLS_SUPPORT"
+        echo ""
+        echo "# Reasoning effort (model variant) for all subagents, e.g. low. Empty: subagents"
+        echo "# inherit the main session's effort. Models without that variant are left alone."
+        echo "setting.subagent_effort=$SUBAGENT_EFFORT"
         echo ""
         echo "# sbt / Coursier / Ivy caches: private, initially empty directories, so sbt does"
         echo "# not start cold in every --rm container. The host's own caches are"
@@ -1525,6 +1551,35 @@ prompt_matt_pocock_skills_support() {
     fi
 }
 
+# Interactive prompt for the reasoning effort of subagents
+# SUBAGENT_EFFORT defaults to empty, which leaves OpenCode's behavior unchanged
+prompt_subagent_effort() {
+    echo ""
+    config_info "Reasoning effort for subagents"
+    echo "By default a subagent runs with the main session's model and effort. Enter a"
+    echo "variant name (e.g. low) to run all subagents at that effort instead. The main"
+    echo "session is not affected, and models without that variant are left alone."
+    echo ""
+
+    local effort
+    if [ -n "$SUBAGENT_EFFORT" ]; then
+        read -r -p "Subagent effort [$SUBAGENT_EFFORT] (Enter to keep, '-' to inherit): " effort
+        [ -z "$effort" ] && effort="$SUBAGENT_EFFORT"
+    else
+        read -r -p "Subagent effort (Enter to inherit): " effort
+    fi
+
+    if [ -z "$effort" ] || [ "$effort" = "-" ]; then
+        SUBAGENT_EFFORT=""
+        config_info "Subagents inherit the main session's effort"
+    elif is_valid_variant "$effort"; then
+        SUBAGENT_EFFORT="$effort"
+        config_success "Subagents run at effort '$SUBAGENT_EFFORT'"
+    else
+        config_warning "Invalid effort '$effort' — keeping '${SUBAGENT_EFFORT:-inherit}'"
+    fi
+}
+
 # Interactive prompt for the private sbt/Coursier/Ivy caches
 # SBT_CACHE_SUPPORT defaults to false, so the question is phrased as an opt-in
 prompt_sbt_cache_support() {
@@ -1607,6 +1662,7 @@ print_config() {
     echo "  LLM interception: $LLM_INTERCEPTOR_SUPPORT (port $LLM_INTERCEPTOR_PORT, capture_local $LLM_INTERCEPTOR_CAPTURE_LOCAL)"
     echo "  Graphify support: $GRAPHIFY_SUPPORT"
     echo "  Matt Pocock skills: $MATT_POCOCK_SKILLS_SUPPORT"
+    echo "  Subagent effort: ${SUBAGENT_EFFORT:-(inherit)}"
     echo "  Private sbt cache: $SBT_CACHE_SUPPORT ($SBT_CACHE_DIR)"
     echo "  Private uv cache: $UV_CACHE_SUPPORT ($UV_PRIVATE_CACHE_DIR)"
 
@@ -1655,6 +1711,7 @@ interactive_config_setup() {
             prompt_llm_interceptor_support
             prompt_graphify_support
             prompt_matt_pocock_skills_support
+            prompt_subagent_effort
             prompt_sbt_cache_support
             prompt_uv_cache_support
             prompt_custom_mounts
@@ -1669,11 +1726,12 @@ interactive_config_setup() {
                 prompt_llm_interceptor_support
                 prompt_graphify_support
                 prompt_matt_pocock_skills_support
+                prompt_subagent_effort
                 prompt_sbt_cache_support
                 prompt_uv_cache_support
                 prompt_custom_mounts
                 prompt_env_vars
-                if [ ${#CUSTOM_MOUNTS[@]} -gt 0 ] || [ ${#CUSTOM_ENV_VARS[@]} -gt 0 ] || [ "$SSH_AGENT_SUPPORT" = true ] || [ "$LLM_INTERCEPTOR_SUPPORT" = true ] || [ "$GRAPHIFY_SUPPORT" != true ] || [ "$MATT_POCOCK_SKILLS_SUPPORT" = true ] || [ "$SBT_CACHE_SUPPORT" = true ] || [ "$UV_CACHE_SUPPORT" = true ]; then
+                if [ ${#CUSTOM_MOUNTS[@]} -gt 0 ] || [ ${#CUSTOM_ENV_VARS[@]} -gt 0 ] || [ "$SSH_AGENT_SUPPORT" = true ] || [ "$LLM_INTERCEPTOR_SUPPORT" = true ] || [ "$GRAPHIFY_SUPPORT" != true ] || [ "$MATT_POCOCK_SKILLS_SUPPORT" = true ] || [ -n "$SUBAGENT_EFFORT" ] || [ "$SBT_CACHE_SUPPORT" = true ] || [ "$UV_CACHE_SUPPORT" = true ]; then
                     save_config
                     print_config
                 else

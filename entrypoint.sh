@@ -368,6 +368,23 @@ if [ "${MATT_POCOCK_SKILLS_SUPPORT:-false}" = "true" ]; then
 fi
 
 # ---------------------------------------------------------------------------
+# Reasoning effort for all subagents (opt-in via setting.subagent_effort)
+#
+# OpenCode has no setting for this, so a small plugin does it. It goes to the
+# machine-wide config directory: ~/.config/opencode is mounted read-only, and
+# this way neither the host config nor the project is touched. The plugin reads
+# $SUBAGENT_EFFORT itself.
+# ---------------------------------------------------------------------------
+if [ -n "${SUBAGENT_EFFORT:-}" ]; then
+    if install -D -m 0644 /opt/opencode-plugins/subagent-effort.ts \
+        /etc/opencode/plugins/subagent-effort/index.ts; then
+        echo "Subagent effort: $SUBAGENT_EFFORT (models without this variant are left alone)"
+    else
+        echo "Subagent effort: could not install the plugin (non-fatal) — subagents inherit the main session's effort"
+    fi
+fi
+
+# ---------------------------------------------------------------------------
 # LLM traffic interception (opt-in via setting.llm_interceptor_support)
 #
 # 'lli watch' runs on the HOST — containers use --network host, so the proxy is

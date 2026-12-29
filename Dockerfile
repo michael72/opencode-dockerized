@@ -319,6 +319,10 @@ RUN chmod 755 /usr/local/bin/delta-auto && \
     git config --system interactive.diffFilter "delta --color-only" && \
     git config --system delta.navigate true
 
+# OpenCode plugin behind setting.subagent_effort. Only staged here: entrypoint.sh
+# copies it to /etc/opencode/plugins when the setting is on.
+COPY --chmod=644 subagent-effort.ts /opt/opencode-plugins/subagent-effort.ts
+
 # Copy entrypoint script
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
