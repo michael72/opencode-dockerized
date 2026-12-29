@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Shell script-based Docker wrapper for running [OpenCode](https://opencode.ai) in secure, isolated containers. Sandboxes OpenCode so its blast radius is limited to the mounted project directory. Supports the [Oh My OpenCode](https://github.com/code-yeongyu/oh-my-opencode) plugin. All source is Bash shell scripts and a Dockerfile — no compiled code, no JS/Python source, no package manager files.
+Shell script-based Docker wrapper for running [OpenCode](https://opencode.ai) in secure, isolated containers. Sandboxes OpenCode so its blast radius is limited to the mounted project directory. Supports the [Oh My OpenCode](https://github.com/code-yeongyu/oh-my-opencode) plugin. All source is Bash shell scripts and a Dockerfile, plus one Python script (`usage-report.py`) — no compiled code, no package manager files.
 
 **Key files:**
 - `opencode-dockerized.sh` — Main wrapper (build, run, tmux, auth, models, exec, mcp, plugin, stats, debug, update, config, clean commands)
@@ -14,6 +14,7 @@ Shell script-based Docker wrapper for running [OpenCode](https://opencode.ai) in
 - `puml-show.sh` — Installed in the image as `/usr/local/bin/puml-show`: renders PlantUML in the terminal via `pumlcli -t png` + `img2sixel` (falls back to `pumlcli -t txt` when tmux reports no Sixel support)
 - `d2-show.sh` — Installed in the image as `/usr/local/bin/d2-show`: renders D2 in the terminal via `d2` → SVG → `rsvg-convert` → `img2sixel` (falls back to d2's `txt` ASCII output when tmux reports no Sixel support). `d2` + `rsvg-convert` are also what the [d2 skill](https://github.com/michael72/d2-skill)'s `d2render` needs
 - `delta-auto.sh` — Installed in the image as `/usr/local/bin/delta-auto` and set as `core.pager` in `/etc/gitconfig`: runs delta `--side-by-side` only if the smaller of added/removed lines is ≥ 25% of the changes, the terminal is ≥ 160 columns and ≤ 2000 lines changed; unified otherwise (`DELTA_SIDE_BY_SIDE=1|0` forces)
+- `usage-report.py` — Report behind `stats daily|monthly` (sessions/tokens per period, read-only from OpenCode's SQLite database). Not in the image: the wrapper bypasses the entrypoint and passes its content to the container's `/usr/bin/python3 -I -c` (no network, only the data directory mounted), so it must stay stdlib-only and Python 3.11 compatible (that Python is a dependency of the `software-properties-common` package)
 - `run-simple.sh` — Simplified alternative runner (uses shared logic from config-lib.sh)
 - `config.example` — Example user config (INI-style), in `examples/`
 - `batch.example.md` — Example batch file for the `batch` command, in `examples/`
@@ -34,6 +35,7 @@ Shell script-based Docker wrapper for running [OpenCode](https://opencode.ai) in
 ./opencode-dockerized.sh mcp [ARGS]     # Manage MCP servers (default: list)
 ./opencode-dockerized.sh plugin [ARGS]  # Manage plugins (default: list)
 ./opencode-dockerized.sh stats [OPTS]   # Usage statistics
+./opencode-dockerized.sh stats daily|monthly [--days N|--all] [--json]  # Sessions/tokens per day or month
 ./opencode-dockerized.sh debug [ARGS]   # Debug tools (default: paths)
 ./opencode-dockerized.sh update         # Update OpenCode (cache-busting rebuild)
 ./opencode-dockerized.sh version        # Show OpenCode version
@@ -144,6 +146,7 @@ All volume mount logic lives in `config-lib.sh` to eliminate duplication:
 - `build_standalone_cmd opencode ... --standalone ...` — populates `STANDALONE_CMD`. Every command that uses `--standalone` goes through it: while `llm_interceptor_capture_local=true` loopback is proxied, so the private server is started on `$PRIVATE_SERVER_HOST` (`127.0.0.2`, always in the container's `NO_PROXY`) and the client attached with `--server`. Otherwise the command is unchanged
 - `PRIVATE_SERVER_START` — in-container snippet that starts a private `opencode serve` on `$PRIVATE_SERVER_HOST` and waits until it is ready (sets `$url`). `PRIVATE_SERVER_SCRIPT` (one command, used by `models`/`stats`) and `BATCH_SCRIPT` (`batch`: runs each step's `opencode run --server "$url"`, stops on the first failure unless `--keep-going`, prints a summary) start with it
 - `parse_batch_file FILE PROJECT_DIR AGENT MODEL SHARED_SESSION [run_args...]` — parses a batch file (`@step key=value ...` lines, message below) into `BATCH_STEPS`/`BATCH_STEP_COUNT` and validates it on the host. Steps with the same `session=` label get one explicit `--session ses_ocdbatch...` ID (V2 creates a session on first use for any ID that starts with `ses`)
+- `host_timezone` — prints the host's timezone name (the container runs in UTC); used by `stats daily|monthly`
 - `wrap_in_tmux` — prefixes `STANDALONE_CMD` with `tmux new-session -s opencode --`. Called only by the `tmux` command (`run` with a tmux wrapper); `run`, `run-simple.sh` and scripted commands don't use it. tmux settings are in `/etc/tmux.conf`, written by the Dockerfile
 
 ### Main Entry Point Pattern

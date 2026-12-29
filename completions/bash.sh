@@ -51,7 +51,17 @@ _opencode_dockerized() {
     fi
 
     if [ "${COMP_WORDS[1]}" = "stats" ] && [ "${COMP_CWORD}" -gt 1 ]; then
-        mapfile -t COMPREPLY < <(compgen -W "--days --year --all --project --models --tools --cost --full --limit --json" -- "${cur}")
+        case "${COMP_WORDS[2]}" in
+            daily|monthly)
+                if [ "${COMP_CWORD}" -gt 2 ]; then
+                    mapfile -t COMPREPLY < <(compgen -W "--days --all --json" -- "${cur}")
+                    return 0
+                fi
+                ;;
+        esac
+        local stats_opts="--days --year --all --project --models --tools --cost --full --limit --json"
+        [ "${COMP_CWORD}" -eq 2 ] && stats_opts="daily monthly $stats_opts"
+        mapfile -t COMPREPLY < <(compgen -W "$stats_opts" -- "${cur}")
         return 0
     fi
 

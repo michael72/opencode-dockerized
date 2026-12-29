@@ -21,6 +21,7 @@ completions/
 run-simple.sh
 setup.sh
 config-lib.sh
+usage-report.py
 
 # Docker
 .dockerignore
