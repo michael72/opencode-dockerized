@@ -297,6 +297,22 @@ build_git_worktree_args() {
     GIT_WORKTREE_ARGS+=(-v "$git_common_dir:$git_common_dir:ro")
 }
 
+# Print the host's timezone name (e.g. Europe/Berlin); the container runs in UTC.
+# Falls back to UTC when it cannot be determined.
+host_timezone() {
+    local zone="${TZ:-}"
+    zone="${zone#:}"
+    if [ -z "$zone" ]; then
+        # Symlink into .../zoneinfo/ on macOS and most Linux distributions
+        zone="$(readlink /etc/localtime 2>/dev/null || true)"
+        case "$zone" in
+            */zoneinfo/*) zone="${zone##*/zoneinfo/}" ;;
+            *) zone="$(cat /etc/timezone 2>/dev/null || true)" ;;
+        esac
+    fi
+    echo "${zone:-UTC}"
+}
+
 # Seconds to wait for the in-container OpenCode server to become ready
 PRIVATE_SERVER_TIMEOUT=120
 

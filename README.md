@@ -174,6 +174,8 @@ opencode-dockerized batch FILE     # Run several prompts/agents in turn (see Bat
 opencode-dockerized mcp list       # MCP servers and their status
 opencode-dockerized plugin list    # Loaded plugins
 opencode-dockerized stats --days 7 # Usage statistics
+opencode-dockerized stats daily    # Sessions and tokens per day (see Usage Reports)
+opencode-dockerized stats monthly  # Sessions and tokens per month
 opencode-dockerized debug paths    # Resolved data/config/cache paths
 opencode-dockerized update         # Update OpenCode version
 opencode-dockerized version        # Show version
@@ -193,6 +195,23 @@ DRY_RUN=true opencode-dockerized run /path/to/project
 ```
 
 This prints the full Docker command with all volume mounts, environment variables, and flags — useful for debugging configuration issues.
+
+### Usage Reports
+
+`stats daily` and `stats monthly` list sessions, subagent sessions, tokens and cost per
+period, in your host's timezone. They cover all projects.
+
+```bash
+opencode-dockerized stats daily             # Last 30 days
+opencode-dockerized stats daily --days 7    # Last 7 days (0 = today)
+opencode-dockerized stats monthly           # Whole history
+opencode-dockerized stats daily --all --json
+```
+
+A session counts in every period it was active in, so the rows can add up to more sessions
+than the total. Tokens OpenCode spends in the background (e.g. generating session titles)
+are not included. The reports read OpenCode's session database directly, so a future
+OpenCode version that changes its layout may break them.
 
 ### Batch Runs
 

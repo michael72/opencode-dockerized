@@ -70,6 +70,7 @@ _opencode_dockerized() {
                     ;;
                 stats)
                     _arguments \
+                        '1:report:(daily monthly)' \
                         '--days[Show the last N days; 0 means today]:days:' \
                         '--year[Show a calendar year]:year:' \
                         '--all[Show lifetime statistics]' \

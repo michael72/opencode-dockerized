@@ -269,8 +269,49 @@ list_models() {
     run_with_private_server models "${1:-$(pwd)}" /api/model '"id"' models
 }
 
+# Show sessions and token usage per day or month ('opencode stats' only has totals).
+# usage-report.py reads the session database directly, so this needs neither a
+# server nor the entrypoint (whose graphify step and log lines would slow the
+# report down and break --json): only the data directory is mounted, without
+# network. The mount is writable because SQLite needs its -shm file to read a
+# database that a running OpenCode has open; the report itself opens it read-only.
+show_usage_report() {
+    check_image "$IMAGE_NAME" || exit 1
+    ensure_opencode_dirs
+
+    local report_script
+    report_script="$(<"$SCRIPT_DIR/usage-report.py")"
+
+    local -a docker_cmd=(
+        docker run --rm
+        --name "opencode-stats-$$"
+        --network none
+        --user "$(id -u):$(id -g)"
+        -e "TZ=$(host_timezone)"
+        -e OPENCODE_DATA_DIR=/opencode-data
+        -v "$HOME/.local/share/opencode:/opencode-data"
+        --entrypoint /usr/bin/python3
+        "$IMAGE_NAME"
+        -I -c "$report_script" "$@"
+    )
+
+    if [ "${DRY_RUN:-false}" = true ]; then
+        print_info "Dry run — would execute:"
+        echo "${docker_cmd[*]}"
+        return 0
+    fi
+
+    "${docker_cmd[@]}"
+}
+
 # Function to show usage statistics
 show_stats() {
+    case "${1:-}" in
+        daily|monthly)
+            show_usage_report "$@"
+            return
+            ;;
+    esac
     run_with_private_server stats "$(pwd)" /health . stats "$@"
 }
 
@@ -549,6 +590,8 @@ Commands:
     mcp [ARGS]          Manage MCP servers (list|add|auth|logout, default: list)
     plugin [ARGS]       Manage plugins (list|add|check|update|remove, default: list)
     stats [OPTS]        Show usage statistics
+    stats daily|monthly [--days N|--all] [--json]
+                        Sessions and token usage per day or month
     debug [ARGS]        Debugging tools (paths|config|agents, default: paths)
     build               Build the Docker image
     update              Update OpenCode to the latest version
@@ -573,6 +616,7 @@ Examples:
     $0 mcp list                     # Show MCP servers and their status
     $0 plugin list                  # Show loaded plugins
     $0 stats --days 7               # Usage for the last 7 days
+    $0 stats monthly                # Sessions and tokens per month
     $0 debug config                 # Show configuration sources
     $0 build                        # Build the Docker image
     $0 update                       # Update OpenCode to latest version
