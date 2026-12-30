@@ -57,7 +57,7 @@ DRY_RUN=true ./opencode-dockerized.sh run /path/to/project
 |---|---|---|---|
 | 1 | Create OpenCode directories and a default `opencode.json` | no | `~/.config/opencode`, `~/.local/{share,state}/opencode`, `~/.cache/…`, `~/.mcp-auth` |
 | 2 | Choose what to do with an existing config | only if a config exists | `~/.config/opencode-dockerized/config` |
-| 3 | Settings (SSH agent, LLM interceptor, Graphify, Matt Pocock skills, sbt cache, uv cache) | yes | same config file |
+| 3 | Settings (SSH agent, LLM interceptor, Graphify, Matt Pocock skills, subagent effort, sbt cache, uv cache) | yes | same config file |
 | 4 | Custom mounts | yes | same config file |
 | 5 | Environment variables | yes | same config file (names only) |
 | 6 | Shell completions | yes | `~/.bashrc` and/or `~/.zshrc` |
@@ -212,6 +212,17 @@ and are then mounted individually (read-only) instead of the whole `~/.agents` d
   controls whether they are activated. `update` refetches the latest. Review what changed after
   an update if this matters to you.
 - It writes wrapper files into the project's `.opencode/command/` (see Graphify above).
+
+### Subagent effort — default empty (inherit)
+
+`setting.subagent_effort`
+
+Runs all OpenCode subagents at the given model variant (e.g. `low`) instead of the main session's
+effort. The entrypoint copies a plugin from this repository (`subagent-effort.ts`, baked into the
+image) to `/etc/opencode/plugins/` in the container. Models without that variant are left alone.
+
+- **Risk — low.** No download, no extra mount, and nothing is written to your config or the project.
+  Lower effort can make subagent results less thorough.
 
 ### sbt / Coursier / Ivy cache — default off
 

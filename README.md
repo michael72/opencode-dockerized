@@ -442,6 +442,7 @@ setting.llm_interceptor_support=false
 setting.llm_interceptor_port=9090
 setting.graphify_support=true
 setting.matt_pocock_skills_support=false
+setting.subagent_effort=
 setting.sbt_cache_support=false
 setting.sbt_cache_dir=~/.cache/opencode-dockerized
 setting.uv_cache_support=false
@@ -796,6 +797,42 @@ mount.agent_skills=~/.agents:/home/coder/.agents
 That route also lets you install only some of the skills (`--skill tdd --skill code-review`)
 and update them with `npx skills@latest update` without a rebuild.
 
+### Subagent Effort
+
+By default an OpenCode subagent (`explore`, `general`, your own) runs with the main session's
+model **and** reasoning effort. To run all subagents at a lower effort:
+
+```ini
+setting.subagent_effort=low
+```
+
+or enter `low` when `./setup.sh` asks. The value is the name of a model variant. Leave it empty
+to keep OpenCode's default. The image must have been built with this feature, so run
+`./opencode-dockerized.sh build` once after updating this repository.
+
+- The main session keeps the effort you selected.
+- A model that does not offer the variant is left alone, so its subagents inherit as before.
+- It overrides a variant set on an individual agent (`"model": "provider/model#high"`). For
+  different efforts per agent, leave the setting empty and use `#variant` in each agent's `model`.
+- OpenCode has no setting for this, so the entrypoint installs a small plugin
+  (`subagent-effort.ts`) into the container's `/etc/opencode/plugins/`. Your own config and the
+  project are not touched. The plugin uses the hook `experimental.model.resolve` (tested with
+  OpenCode 2.7.0), which a later release may change.
+
+The model that writes session titles is separate, and OpenCode does have a config option for it. In
+`~/.config/opencode/opencode.json`, use any `provider/model` with an optional `#variant`, including a
+local model:
+
+```json
+{
+  "agents": {
+    "title": { "model": "ollama/gemma3:4b" }
+  }
+}
+```
+
+A local server on the host's loopback address is reachable, because the container uses the host network.
+
 ### D2 Diagrams (d2-skill)
 
 The image ships the [D2](https://github.com/d2lang/d2) CLI (`d2`, latest release at build time)
@@ -1034,6 +1071,7 @@ opencode-dockerized update
 
 ### Shared Modules
 
+- **`subagent-effort.ts`** - OpenCode plugin behind `setting.subagent_effort`, installed by the entrypoint when the setting is on
 - **`config-lib.sh`** - Shared configuration library (sourced by other scripts, handles mounts and env vars)
 
 ### Shell Completion (`completions/`)

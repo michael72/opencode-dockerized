@@ -36,6 +36,13 @@
 #
 # setting.matt_pocock_skills_support=true
 
+# Reasoning effort for all subagents
+# By default a subagent inherits the main session's model and effort. Set a variant
+# name (low, medium, high, ...) to run every subagent at that effort instead. The main
+# session is not affected; models without that variant are left alone.
+#
+# setting.subagent_effort=low
+
 # sbt / Coursier / Ivy caches (Scala projects)
 # Containers use --rm, so sbt would otherwise start cold on every run (boot dir,
 # dependency resolution, compiler bridge). When enabled, private ~/.sbt,
