@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Shell script-based Docker wrapper for running [OpenCode](https://opencode.ai) in secure, isolated containers. Sandboxes OpenCode so its blast radius is limited to the mounted project directory. Supports the [Oh My OpenCode](https://github.com/code-yeongyu/oh-my-opencode) plugin. All source is Bash shell scripts and a Dockerfile, plus one Python script (`usage-report.py`) and one OpenCode plugin (`subagent-effort.ts`) — no compiled code, no package manager files.
+Shell script-based Docker wrapper for running [OpenCode](https://opencode.ai) in secure, isolated containers. Sandboxes OpenCode so its blast radius is limited to the mounted project directory. Supports the [Oh My OpenCode](https://github.com/code-yeongyu/oh-my-opencode) plugin. All source is Bash shell scripts and a Dockerfile, plus two Python scripts (`usage-report.py`, `check-opencode-config.py`) and one OpenCode plugin (`subagent-effort.ts`) — no compiled code, no package manager files.
 
 **Key files:**
 - `opencode-dockerized.sh` — Main wrapper (build, run, tmux, auth, models, exec, mcp, plugin, stats, debug, update, config, clean commands)
@@ -15,6 +15,7 @@ Shell script-based Docker wrapper for running [OpenCode](https://opencode.ai) in
 - `d2-show.sh` — Installed in the image as `/usr/local/bin/d2-show`: renders D2 in the terminal via `d2` → SVG → `rsvg-convert` → `img2sixel` (falls back to d2's `txt` ASCII output when tmux reports no Sixel support). `d2` + `rsvg-convert` are also what the [d2 skill](https://github.com/michael72/d2-skill)'s `d2render` needs
 - `delta-auto.sh` — Installed in the image as `/usr/local/bin/delta-auto` and set as `core.pager` in `/etc/gitconfig`: runs delta `--side-by-side` only if the smaller of added/removed lines is ≥ 25% of the changes, the terminal is ≥ 160 columns and ≤ 2000 lines changed; unified otherwise (`DELTA_SIDE_BY_SIDE=1|0` forces)
 - `subagent-effort.ts` — OpenCode V2 plugin behind `setting.subagent_effort`, staged in the image under `/opt/opencode-plugins`; `entrypoint.sh` copies it to `/etc/opencode/plugins/subagent-effort/index.ts` when the setting is non-empty. Uses the experimental hook `experimental.model.resolve` to set the variant of sessions that have a parent
+- `check-opencode-config.py` — Installed in the image as `/usr/local/bin/check-opencode-config`: `entrypoint.sh` runs it on the global and project `opencode.json(c)` before any `opencode` command and exits on a JSON syntax error, because OpenCode V2 silently ignores such a file. Accepts JSONC like OpenCode (comments, trailing commas); prints positions only, never content. Stdlib-only, Python 3.11 compatible
 - `usage-report.py` — Report behind `stats daily|monthly` (sessions/tokens per period, read-only from OpenCode's SQLite database). Not in the image: the wrapper bypasses the entrypoint and passes its content to the container's `/usr/bin/python3 -I -c` (no network, only the data directory mounted), so it must stay stdlib-only and Python 3.11 compatible (that Python is a dependency of the `software-properties-common` package)
 - `run-simple.sh` — Simplified alternative runner (uses shared logic from config-lib.sh)
 - `config.example` — Example user config (INI-style), in `examples/`

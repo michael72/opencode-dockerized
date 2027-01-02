@@ -62,6 +62,15 @@ fi
 # Falls back to /workspace for backward compatibility
 WORKDIR="${OPENCODE_WORKDIR:-/}"
 
+# OpenCode silently ignores a config file with a JSON syntax error, so stop with
+# a message instead. Other commands (e.g. a plain shell) are not affected.
+if [[ "$*" == *opencode* ]]; then
+    check-opencode-config \
+        /home/coder/.config/opencode/opencode.json{,c} \
+        "${WORKDIR%/}"/opencode.json{,c} \
+        "${WORKDIR%/}"/.opencode/opencode.json{,c} || exit 1
+fi
+
 # Switch to coder user and execute the command
 # Set HOME explicitly to ensure it points to /home/coder
 export HOME=/home/coder

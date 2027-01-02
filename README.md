@@ -1012,6 +1012,14 @@ mkdir -p ~/.config/opencode ~/.local/share/opencode
 echo '{}' > ~/.config/opencode/opencode.json  # or opencode.jsonc
 ```
 
+### Invalid JSON in `opencode.json`
+
+OpenCode V2 silently ignores a config file with a JSON syntax error, so custom providers and
+models, permissions and MCP servers in it just disappear. The container therefore checks
+`~/.config/opencode/opencode.json(c)` before every OpenCode command (for `run` and `tmux` also
+`opencode.json(c)` in the project and its `.opencode` directory) and stops with the line and
+column of the error. Comments and trailing commas are allowed.
+
 ### Permission Issues with Files
 
 ```bash
@@ -1061,6 +1069,7 @@ opencode-dockerized update
 
 - **`Dockerfile`** - Container image definition (Debian + Node.js/NVM + Java/SDKMAN + Bun + OpenCode)
 - **`entrypoint.sh`** - UID/GID mapping for file permissions
+- **`check-opencode-config.py`** - Installed in the image: stops the start if an `opencode.json(c)` has a JSON syntax error
 - **`puml-show.sh`** / **`d2-show.sh`** - Installed in the image as `puml-show` / `d2-show`: render PlantUML / D2 diagrams in the terminal (Sixel, ASCII fallback)
 
 ### User Scripts

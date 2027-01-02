@@ -323,6 +323,9 @@ RUN chmod 755 /usr/local/bin/delta-auto && \
 # copies it to /etc/opencode/plugins when the setting is on.
 COPY --chmod=644 subagent-effort.ts /opt/opencode-plugins/subagent-effort.ts
 
+# check-opencode-config: entrypoint.sh refuses to start OpenCode with a broken config
+COPY --chmod=755 check-opencode-config.py /usr/local/bin/check-opencode-config
+
 # Copy entrypoint script
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
