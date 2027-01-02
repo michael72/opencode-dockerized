@@ -1016,9 +1016,9 @@ echo '{}' > ~/.config/opencode/opencode.json  # or opencode.jsonc
 
 OpenCode V2 silently ignores a config file with a JSON syntax error, so custom providers and
 models, permissions and MCP servers in it just disappear. The container therefore checks
-`~/.config/opencode/opencode.json(c)` before every OpenCode command (for `run` and `tmux` also
-`opencode.json(c)` in the project and its `.opencode` directory) and stops with the line and
-column of the error. Comments and trailing commas are allowed.
+`opencode.json(c)` in `~/.config/opencode`, the project and its `.opencode` directory before every
+OpenCode command, and stops with the line and column of the error. Comments and trailing commas
+are allowed.
 
 ### Permission Issues with Files
 

@@ -319,7 +319,8 @@ show_stats() {
 manage_mcp() {
     local subcommand="${1:-list}"
     shift || true
-    # 'add' persists to the global config, so the config mount must be writable
+    # 'add --global' persists to the global config, so the config mount must be writable
+    # (without --global it goes to the project's opencode.json)
     local config_writable=false
     [ "$subcommand" = "add" ] && config_writable=true
     run_cli_command mcp "$(pwd)" "$config_writable" false opencode mcp "$subcommand" "$@"

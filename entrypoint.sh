@@ -58,17 +58,22 @@ fi
 # The project mount is a host bind-mount and should maintain host permissions
 # OpenCode runs as the host user (via UID/GID mapping) so it already has the right permissions
 
-# Resolve the project working directory (set by opencode-dockerized.sh)
-# Falls back to /workspace for backward compatibility
+# Project directory for the per-project setup below (graphify, slash commands).
+# Only interactive sessions ('run', 'tmux') set it; one-off commands must not
+# write setup files to the project.
 WORKDIR="${OPENCODE_WORKDIR:-/}"
+
+# Directory the command is started in. One-off commands (models, exec, batch, ...)
+# only get the project through 'docker run --workdir', i.e. as the current directory.
+START_DIR="${OPENCODE_WORKDIR:-$PWD}"
 
 # OpenCode silently ignores a config file with a JSON syntax error, so stop with
 # a message instead. Other commands (e.g. a plain shell) are not affected.
 if [[ "$*" == *opencode* ]]; then
     check-opencode-config \
         /home/coder/.config/opencode/opencode.json{,c} \
-        "${WORKDIR%/}"/opencode.json{,c} \
-        "${WORKDIR%/}"/.opencode/opencode.json{,c} || exit 1
+        "${START_DIR%/}"/opencode.json{,c} \
+        "${START_DIR%/}"/.opencode/opencode.json{,c} || exit 1
 fi
 
 # Switch to coder user and execute the command
@@ -82,7 +87,8 @@ export NVM_DIR="/home/coder/.nvm"
 # ---------------------------------------------------------------------------
 # Graphify: per-project knowledge-graph skill (idempotent)
 #
-# Enabled by default, opt out via setting.graphify_support=false.
+# Enabled by default, opt out via setting.graphify_support=false. Skipped for
+# one-off commands (models, exec, batch, ...), which do not set OPENCODE_WORKDIR.
 #
 # The 'graphify' CLI is installed globally in the image (Dockerfile), but
 # everything it registers is per-project, so it belongs here rather than baked
@@ -101,7 +107,7 @@ export NVM_DIR="/home/coder/.nvm"
 #     writes a *skill*, which the model may call as a tool, while slash commands
 #     come from {command,commands}/**/*.md — so the command file is written here.
 # ---------------------------------------------------------------------------
-if [ "${GRAPHIFY_SUPPORT:-true}" = "true" ] && command -v graphify >/dev/null 2>&1; then
+if [ "${GRAPHIFY_SUPPORT:-true}" = "true" ] && [ -n "${OPENCODE_WORKDIR:-}" ] && command -v graphify >/dev/null 2>&1; then
     GRAPHIFY_SKILL_DIR="$WORKDIR/.opencode/skills/graphify"
     GRAPHIFY_COMMAND_FILE="$WORKDIR/.opencode/command/graphify.md"
 
@@ -476,7 +482,7 @@ fi
 pumlsrv-server &
 
 # Use setpriv to drop privileges and exec the command as the mapped user
-# cd into the project working directory before executing
+# cd into the start directory before executing
 exec setpriv --reuid="$TARGET_UID" --regid="$TARGET_GID" --init-groups \
-    bash -c "source \$NVM_DIR/nvm.sh && source /home/coder/.sdkman/bin/sdkman-init.sh 2>/dev/null || true && cd \"$WORKDIR\" && exec \"\$@\"" \
+    bash -c "source \$NVM_DIR/nvm.sh && source /home/coder/.sdkman/bin/sdkman-init.sh 2>/dev/null || true && cd \"$START_DIR\" && exec \"\$@\"" \
     -- "$@"
